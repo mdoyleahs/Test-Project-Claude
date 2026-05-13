@@ -1,0 +1,51 @@
+# Azure App Service Configuration
+# This file documents the Azure App Service settings needed for deployment
+
+version: 1.0
+runtime: python|3.11
+
+build:
+  # Pre-build commands
+  preBuild:
+    - echo "Installing dependencies..."
+    - pip install -r requirements.txt
+
+deployment:
+  # Environment variables to set in Azure Portal
+  environment_variables:
+    - DJANGO_SETTINGS_MODULE: "config.settings.production"
+    - WEBSITE_HOSTNAME: "kc-dreamcenter-backend.azurewebsites.net"
+    - PYTHON_ENABLE_WORKER_EXTENSIONS: "1"
+    - WEBSITES_ENABLE_APP_SERVICE_STORAGE: "true"
+    - SCM_DO_BUILD_DURING_DEPLOYMENT: "true"
+
+  # Startup command
+  startup_command: "gunicorn config.wsgi:application --bind 0.0.0.0:8000"
+
+  # Alternative: Use startup script
+  # startup_command: "startup.sh"
+
+app_settings:
+  # General settings
+  - name: WEBSITE_HTTPLOGGING_RETENTION_DAYS
+    value: "7"
+
+  # Python settings
+  - name: PYTHON_VERSION
+    value: "3.11"
+
+  # Performance settings
+  - name: WEBSITE_DYNAMIC_CACHE
+    value: "1"
+
+  # Security headers
+  - name: WEBSITE_ADD_HEADERS
+    value: "X-Content-Type-Options=nosniff,X-Frame-Options=DENY,X-XSS-Protection=1; mode=block"
+
+# Health check endpoint
+health_check:
+  path: "/api/health/"
+  interval: 30
+  timeout: 10
+  unhealthy_threshold: 3
+  healthy_threshold: 1

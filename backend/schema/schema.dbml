@@ -1,0 +1,1418 @@
+// KC Dream Center PostgreSQL Database Schema - DBML Format
+// Project: KC Dream Center
+// Database: PostgreSQL 15.x
+// Last Updated: October 2025
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+
+enum user_language {
+  english
+  spanish
+}
+
+enum volunteer_availability {
+  daily
+  weekly
+  monthly
+  quarterly
+  never
+}
+
+enum household_relationship {
+  spouse
+  child
+}
+
+enum emergency_contact_relationship {
+  spouse
+  sibling
+  child
+  friend
+  aunt
+  uncle
+  mother
+  father
+  pastor
+  other
+}
+
+enum gender {
+  male
+  female
+}
+
+enum event_category {
+  community
+  holiday
+  educational
+  sports
+  volunteer
+}
+
+enum registration_status {
+  registered
+  attended
+  cancelled
+  no_show
+}
+
+enum pantry_type {
+  food
+  clothing
+}
+
+enum appointment_status {
+  scheduled
+  completed
+  cancelled
+  no_show
+}
+
+enum day_of_week {
+  monday
+  tuesday
+  wednesday
+  thursday
+  friday
+  saturday
+  sunday
+}
+
+enum volunteer_category {
+  street_outreach
+  pantry
+  community_outreach
+  mobile_food_distribution
+  kidz
+  adopt_a_block
+}
+
+enum volunteer_status {
+  registered
+  attended
+  no_show
+  cancelled
+}
+
+
+
+enum donation_type {
+  one_time
+  recurring
+  pledge
+}
+
+enum donation_frequency {
+  weekly
+  monthly
+  quarterly
+  yearly
+}
+
+enum donation_status {
+  pending      // Payment initiated but not confirmed
+  completed    // Payment successful
+  failed       // Payment failed
+  cancelled    // User cancelled before processing
+  refunded     // Payment was refunded
+  pledged      // For pledge type only
+}
+
+enum payment_method_type {
+  card
+  bank
+  cash
+  check
+}
+
+enum partner_type {
+  corporate
+  nonprofit
+  government
+  community
+  faith_based
+  other
+}
+
+enum waiver_type {
+  adult
+  minor
+}
+
+enum document_type {
+  pdf
+  docx
+}
+
+enum addresstype {
+  ministry_location
+  persons_address
+}
+
+
+
+enum permission_action {
+  create
+  read
+  update
+  delete
+  manage
+}
+
+enum permission_resource {
+  profiles
+  events
+  signups
+  donations
+  users
+  roles
+  permissions
+  reports
+  system
+}
+
+enum contact_method {
+  phone
+  email
+  text
+}
+
+enum inquiry_status {
+  new
+  in_progress
+  responded
+  closed
+}
+
+enum best_contact_time {
+  morning
+  afternoon
+  evening
+  anytime
+  weekdays_only
+  weekends_only
+}
+
+enum image_category {
+  volunteer_opportunity
+  event
+  campaign
+  partner
+  general
+}
+
+
+
+
+// ==========================================
+// CORE TABLES
+// ==========================================
+
+Table addresses {
+  id uuid [pk]
+  address_type addresstype
+  street varchar(255) [not null]
+  line_2 varchar(255)
+  city varchar(100) [not null]
+  state varchar(50) [not null]
+  zip varchar(20) [not null]
+  country varchar(100) [default: 'USA']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table persons {
+  id uuid [pk]
+  first_name varchar(100) [not null]
+  last_name varchar(100) [not null]
+  email varchar(255)
+  phone varchar(20)
+  date_of_birth date
+  gender gender
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    email
+    (first_name, last_name)
+  }
+}
+
+Table locations {
+  id uuid [pk]
+  name varchar(255) [not null]
+  address_id uuid [ref: > addresses.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table users {
+  id uuid [pk]
+  email varchar(255) [unique, not null]
+  password varchar(255) [null] // allows null for pantry guests
+  email_verified boolean [default: false]
+  household_id uuid [ref: > households.id] // Links user to their household
+  is_active boolean [default: true]
+  is_staff boolean [default: false]
+  is_superuser boolean [default: false]
+  is_deleted boolean [default: false]
+  deleted_at timestamp [null]
+  deletion_reason text [null]
+  last_login timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    email [unique]
+    email
+    is_active
+    household_id  // Query users by household
+    is_deleted
+    (is_active, is_deleted)
+  }
+
+  Note: '''
+  Password is nullable to support guest registrations.
+  When password is NULL = guest account (created via pantry appointment without signup)
+  When password is set = full account (user completed registration or set password)
+  
+  Soft delete fields:
+  - is_deleted: Flag indicating account is soft deleted (default: false)
+  - deleted_at: Timestamp when account was soft deleted
+  - deletion_reason: Optional reason for deletion (user-provided or admin note)
+  '''
+}
+
+
+
+Table profiles {
+  id uuid [pk]
+  user_id uuid [ref: - users.id, unique]
+  person_id uuid [ref: > persons.id, not null]
+  address_id uuid [ref: > addresses.id]
+  preferred_language user_language [default: 'english']
+  volunteer_availability volunteer_availability
+  has_volunteered_before boolean [default: false]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  profile_complete boolean [default: false]
+  days_available jsonb [default: '[]']
+
+  Indexes {
+    user_id [unique]
+    user_id
+  }
+}
+
+
+
+Table communication_preferences {
+  id uuid [pk]
+  user_id uuid [ref: - users.id, unique]
+  email_enabled boolean [default: true]
+  sms_enabled boolean [default: false]
+  phone_enabled boolean [default: false]
+  newsletter_enabled boolean [default: false]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
+  }
+}
+
+
+// ==========================================
+// HOUSEHOLDS
+// ==========================================
+
+Table households {
+  id uuid [pk]
+  name varchar(255)  // "Smith Family", "Jones Household", etc. (optional)
+  primary_contact_user_id uuid [ref: > users.id, not null]  // Usually the parent
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  
+  Indexes {
+    primary_contact_user_id
+  }
+  
+  Note: '''
+  Represents a family unit. Used to group related registrations and metrics.
+  Primary contact is the main adult user who manages the household.
+  '''
+}
+
+Table household_members {
+  id uuid [pk]
+  user_id uuid [ref: > users.id, not null]
+  person_id uuid [ref: > persons.id, not null]
+  relationship household_relationship [not null]
+  household_id uuid [ref: > households.id, not null]  // Links to household  
+  is_minor boolean [default: false]
+  waiver_completed boolean [default: false]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    household_id  // Query household members by household
+    user_id
+    is_minor
+  }
+}
+
+
+
+
+
+// ==========================================
+// USER EMERGENCY CONTACTS (Many-to-Many)
+// ==========================================
+
+Table user_emergency_contacts {
+  id uuid [pk]
+  user_id uuid [ref: > users.id, not null]
+  emergency_contact_id uuid [ref: > emergency_contacts.id, not null]
+  priority integer [default: 1]  // 1 = primary, 2 = secondary, 3 = tertiary
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    emergency_contact_id
+    (user_id, emergency_contact_id) [unique]  // Prevent duplicate assignments
+    (user_id, priority)  // Query by priority order
+  }
+  
+  Note: '''
+  Junction table allowing users to have multiple emergency contacts.
+  Priority indicates order of contact (1 = first to call, 2 = second, etc.)
+  '''
+}
+
+Table emergency_contacts {
+  id uuid [pk]
+  person_id uuid [ref: > persons.id, not null]
+  relationship emergency_contact_relationship [not null]
+  other_relationship_description varchar(255) [null] // Description of relationship if other
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+
+
+
+
+// ==========================================
+// CONTACT INQUIRIES
+// ==========================================
+
+Table contact_inquiries {
+  id uuid [pk]
+  person_id uuid [ref: > persons.id, not null]
+  address_id uuid [ref: > addresses.id, not null]
+  preferred_contact_method contact_method [not null]
+  best_time_to_contact best_contact_time [not null]
+  message text [not null]
+  status inquiry_status [default: 'new']
+  captcha_verified boolean [default: false]
+  consent_given boolean [not null, default: false]
+  notes text
+  contacted_by uuid [ref: > users.id]
+  contacted_at timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    person_id
+    address_id
+    status
+    created_at
+    preferred_contact_method
+    contacted_by
+  }
+}
+
+// ==========================================
+// PERMISSIONS SYSTEM
+// ==========================================
+
+Table roles {
+  id uuid [pk]
+  name varchar(50) [unique, not null]
+  description text
+  is_active boolean [default: true]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    name [unique]
+  }
+}
+
+Table permissions {
+  id uuid [pk]
+  name varchar(100) [unique, not null]
+  description text
+  resource permission_resource [not null]
+  action permission_action [not null]
+  is_active boolean [default: true]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    name [unique]
+  }
+}
+
+Table role_permissions {
+  id uuid [pk]
+  role_id uuid [ref: > roles.id, not null]
+  permission_id uuid [ref: > permissions.id, not null]
+  granted_by uuid [ref: > users.id]
+  granted_at timestamp [default: `now()`]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (role_id, permission_id) [unique]
+  }
+}
+
+Table user_roles {
+  id uuid [pk]
+  user_id uuid [ref: > users.id, not null]
+  role_id uuid [ref: > roles.id, not null]
+  assigned_by uuid [ref: > users.id]
+  assigned_at timestamp [default: `now()`]
+  is_active boolean [default: true]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    (user_id, role_id, is_active) [unique]
+  }
+}
+
+// ==========================================
+// IMAGE LIBRARY
+// ==========================================
+
+Table image_library {
+  id uuid [pk]
+  title varchar(255) [not null]
+  file_name varchar(255) [not null]
+  file_size integer 
+  mime_type varchar(100) [not null]
+  blob_url varchar(500) [not null]
+  container_name varchar(100) [not null]
+  alt_text varchar(255)
+  category image_category
+  is_active boolean [default: true]
+  uploaded_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    category
+    is_active
+    uploaded_by
+    created_at
+  }
+}
+
+// ==========================================
+// EVENTS
+// ==========================================
+
+Table events {
+  id uuid [pk]
+  title varchar(255) [not null]
+  description text
+  featured_image_id uuid [ref: > image_library.id]
+  category event_category [not null]
+  event_date date [not null]
+  start_time time [not null]
+  end_time time [not null]
+  location_id uuid [ref: > locations.id]
+  max_attendees integer [not null]
+  contact_person uuid [ref: > users.id]
+  is_active boolean [default: true]
+  created_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    event_date
+    category
+    is_active
+    featured_image_id
+  }
+}
+
+Table event_registrations {
+id uuid [pk]
+  event_id uuid [ref: > events.id, not null]
+  household_id uuid [ref: > households.id]  // Group registrations by household
+  registered_by_user_id uuid [ref: > users.id, not null]  // Who made the registration
+  
+  // ONE of these should be populated (who is this registration FOR?)
+  registered_for_user_id uuid [ref: > users.id]  // If registering themselves or another adult
+  registered_for_household_member_id uuid [ref: > household_members.id]  // If registering a minor
+  
+  registered_date timestamp [default: `now()`]
+  status registration_status [default: 'registered']
+  number_of_attendees integer [default: 1]
+  check_in_time timestamp
+  check_out_time timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    event_id
+    household_id  // Query all registrations for a household
+    registered_by_user_id
+    registered_for_user_id
+    registered_for_household_member_id
+    (event_id, registered_for_user_id) [unique]  // Prevent duplicate user registrations
+    (event_id, registered_for_household_member_id) [unique]  // Prevent duplicate minor registrations
+    status
+  }
+  
+  Note: '''
+  Each person gets their own registration record.
+  household_id groups family registrations together.
+  registered_by_user_id = who created the registration (parent)
+  registered_for_* = who the registration is for (adult or minor)
+  No hours tracking needed for events (unlike volunteer opportunities).
+  '''
+}
+
+// ==========================================
+// PANTRY SERVICES
+// ==========================================
+
+Table pantry_services {
+  id uuid [pk]
+  type pantry_type [not null]  // food or clothing
+  location_id uuid [ref: > locations.id]
+  
+  // SETTINGS PER PANTRY TYPE
+  max_appointments_per_slot integer [not null]  // How many people can book same time slot
+  visit_limit_days integer [not null]  // Days before they can return (14 for food, 28 for clothing)
+  appointment_duration_minutes integer [not null]  // Length of each appointment (15 for food, 30 for clothing)
+  
+  is_active boolean [default: true]
+  contact_person uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    type
+    is_active
+  }
+  
+  Note: '''
+  Defines global settings for each pantry type.
+  Example - Food Pantry: max 2 per slot, 15min appointments, can return every 14 days
+  Example - Clothing Pantry: max 1 per slot, 30min appointments, can return every 28 days
+  '''
+}
+
+Table pantry_schedules {
+  id uuid [pk]
+  service_id uuid [ref: > pantry_services.id, not null]
+  day_of_week day_of_week [not null]
+  start_time time [not null]  // Opening time (e.g., 10:00 for food, 09:00 for clothing)
+  end_time time [not null]  // Closing time (e.g., 16:00 for food, 16:30 for clothing)
+  is_active boolean [default: true]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    service_id
+    day_of_week
+    (service_id, day_of_week) [unique]  // Each service can only have one schedule per day
+  }
+  
+  Note: '''
+  Defines which days each pantry is open and operating hours.
+  Example - Food Pantry: Monday (10:00-16:00), Wednesday (10:00-16:00), Friday (10:00-16:00)
+  Example - Clothing Pantry: Tuesday (09:00-16:30), Thursday (09:00-16:30), Friday (09:00-16:30)
+  '''
+}
+
+Table pantry_appointments {
+  id uuid [pk]
+  service_id uuid [ref: > pantry_services.id]
+  schedule_id uuid [ref: > pantry_schedules.id]
+  user_id uuid [ref: > users.id, not null]
+  appointment_date date [not null]
+  appointment_time time [not null]  // Start time of the slot (e.g., 10:00, 10:15, 10:30...)
+  status appointment_status [default: 'scheduled']
+  household_size integer [not null]
+  check_in_time timestamp
+  check_out_time timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    appointment_date
+    user_id
+    status
+    service_id
+    (service_id, appointment_date, appointment_time, user_id) [unique]  // Prevent double-booking
+  }
+  
+  Note: '''
+  Individual appointment bookings.
+  appointment_time represents the START of the time slot.
+  Actual appointment ends at appointment_time + service.appointment_duration_minutes
+  '''
+}
+
+
+
+// ==========================================
+// VOLUNTEER MANAGEMENT - NORMALIZED
+// ==========================================
+
+Table volunteer_opportunities {
+  id uuid [pk]
+  title varchar(255) [not null]
+  description text
+  featured_image_id uuid [ref: > image_library.id]
+  category volunteer_category [not null]
+  location_id uuid [ref: > locations.id]
+  minimum_age integer [default: 0]
+  is_transportation_required boolean [default: false]
+  contact_person uuid [ref: > users.id]
+  is_active boolean [default: true]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    category
+    is_active
+    featured_image_id
+  }
+}
+
+Table requirements {
+  id uuid [pk]
+  requirement varchar(255) [unique, not null]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+
+Table recurrence_rules {
+  id uuid [pk]
+  entity_type varchar(50) [not null]
+  entity_id uuid [not null]
+  rrule text [not null]
+  dtstart timestamp [not null]
+  dtend timestamp
+  timezone varchar(50) [default: 'America/Chicago']
+  exceptions timestamp[]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (entity_type, entity_id)
+    dtstart
+  }
+}
+
+Table volunteer_opportunity_occurrences {
+  id uuid [pk]
+  opportunity_id uuid [ref: > volunteer_opportunities.id, not null]
+  recurrence_rule_id uuid [ref: > recurrence_rules.id]
+  occurrence_datetime timestamp [not null]
+  end_datetime timestamp [not null]
+  timezone varchar(50) [default: 'America/Chicago']
+  max_volunteers integer [not null]
+  is_cancelled boolean [default: false]
+  cancellation_reason text
+  
+  is_individually_modified boolean [default: false]
+  override_title varchar(255)
+  override_description text
+  override_location_id uuid [ref: > locations.id]
+  override_minimum_age integer
+  override_transportation_required boolean
+  override_featured_image_id uuid [ref: > image_library.id]
+  
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (opportunity_id, occurrence_datetime) [unique]
+    opportunity_id
+    occurrence_datetime
+    recurrence_rule_id
+    override_featured_image_id
+  }
+}
+
+Table volunteer_registrations {
+  id uuid [pk]
+  occurrence_id uuid [ref: > volunteer_opportunity_occurrences.id, not null]
+  household_id uuid [ref: > households.id]  // Group registrations by household
+  registered_by_user_id uuid [ref: > users.id, not null]  // Who made the registration (Thomas)
+
+  // ONE of these should be populated (who is this registration FOR?)
+  registered_for_user_id uuid [ref: > users.id]  // If registering themselves or another adult
+  registered_for_household_member_id uuid [ref: > household_members.id]  // If registering a minor
+  
+  registered_date timestamp [default: `now()`]
+  status volunteer_status [default: 'registered']
+  hours_served decimal(5,2)  // Individual tracking per registration
+  check_in_time timestamp
+  check_out_time timestamp
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    occurrence_id
+    household_id  // Query all registrations for a household
+    registered_by_user_id
+    registered_for_user_id
+    registered_for_household_member_id
+    (occurrence_id, registered_for_user_id) [unique]  // Prevent duplicate user registrations
+    (occurrence_id, registered_for_household_member_id) [unique]  // Prevent duplicate minor registrations
+    status
+  }
+}
+
+
+// ==========================================
+// REQUIREMENTS JUNCTION TABLES
+// ==========================================
+
+// Links requirements to volunteer opportunities
+Table volunteer_opportunity_requirements {
+  id uuid [pk]
+  opportunity_id uuid [ref: > volunteer_opportunities.id, not null]
+  requirement_id uuid [ref: > requirements.id, not null]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (opportunity_id, requirement_id) [unique]
+    opportunity_id
+    requirement_id
+  }
+}
+
+// Links requirements to events
+Table event_requirements {
+  id uuid [pk]
+  event_id uuid [ref: > events.id, not null]
+  requirement_id uuid [ref: > requirements.id, not null]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (event_id, requirement_id) [unique]  // Prevent duplicate requirement assignments
+    event_id
+    requirement_id
+  }
+  
+  Note: '''
+  Junction table linking requirements to events.
+  Example: Christmas Party may require "Signed Waiver" and "RSVP by Dec 15"
+  '''
+}
+
+// Links requirements to pantry services
+Table pantry_service_requirements {
+  id uuid [pk]
+  service_id uuid [ref: > pantry_services.id, not null]
+  requirement_id uuid [ref: > requirements.id, not null]
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (service_id, requirement_id) [unique]  // Prevent duplicate requirement assignments
+    service_id
+    requirement_id
+  }
+  
+  Note: '''
+  Junction table linking requirements to pantry services.
+  Example: Food Pantry may require "Proof of Residency" and "ID Required"
+  '''
+}
+
+
+
+
+// ==========================================
+// DONATIONS - STRIPE INTEGRATED
+// ==========================================
+
+Table campaigns {
+  id uuid [pk]
+  title varchar(255) [not null]
+  description text
+  goal decimal(12,2) [not null]
+  featured_image_id uuid [ref: > image_library.id]
+  start_date date [not null]
+  end_date date [not null]
+  is_active boolean [default: true]
+  category varchar(100)
+  created_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    is_active
+    start_date
+    end_date
+    featured_image_id
+  }
+}
+
+Table donations {
+  id uuid [pk]
+  user_id uuid [ref: > users.id]  // Null for anonymous donations
+  campaign_id uuid [ref: > campaigns.id]
+  recurring_donation_id uuid [ref: > recurring_donations.id]  // Link to recurring if applicable
+  
+  amount decimal(12,2) [not null]
+  currency varchar(3) [default: 'USD']
+  type donation_type [not null]  // one_time, recurring, or pledge
+  status donation_status [default: 'pending']
+  
+  // Stripe Payment Details
+  payment_method_id uuid [ref: > payment_methods.id]  // Which payment method was used
+  stripe_payment_intent_id varchar(255)  // For one-time payments
+  stripe_charge_id varchar(255)  // Actual charge ID from Stripe
+  stripe_invoice_id varchar(255)  // For recurring payments
+  
+  // Pledge Details (only for type = 'pledge')
+  pledge_date date
+  pledge_fulfilled_date date
+  
+  notes text
+  anonymous boolean [default: false]
+  
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    campaign_id
+    recurring_donation_id 
+    payment_method_id  
+    status
+    type  
+    created_at
+    stripe_payment_intent_id  
+    stripe_charge_id  
+  }
+  
+  Note: '''
+  Tracks individual donation transactions.
+  - One-time donations: type='one_time', stripe_payment_intent_id populated
+  - Recurring donations: type='recurring', recurring_donation_id links to subscription, stripe_invoice_id populated
+  - Pledges: type='pledge', pledge_date set, no Stripe IDs until fulfilled
+  '''
+}
+
+Table payment_methods {
+  id uuid [pk]
+  user_id uuid [ref: > users.id, not null]
+  stripe_payment_method_id varchar(255) [not null]  // Stripe's PM ID
+  type payment_method_type [not null]
+  last_four varchar(4)
+  brand varchar(50)  // Visa, Mastercard, etc.
+  bank_name varchar(255)  // For ACH
+  expiry_month integer
+  expiry_year integer
+  is_default boolean [default: false]
+  is_active boolean [default: true]  // Can deactivate without deleting
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    stripe_payment_method_id [unique]  // Ensure no duplicates
+    (user_id, is_default)  // Quick lookup for default PM
+  }
+  
+  Note: '''
+  Stores saved payment methods from Stripe.
+  stripe_payment_method_id references Stripe's PaymentMethod object.
+  '''
+}
+
+Table recurring_donations {
+  id uuid [pk]
+  user_id uuid [ref: > users.id, not null]
+  payment_method_id uuid [ref: > payment_methods.id, not null]  
+  campaign_id uuid [ref: > campaigns.id]
+  
+  amount decimal(12,2) [not null]
+  currency varchar(3) [default: 'USD']  // Support multi-currency
+  frequency donation_frequency [not null]
+  
+  stripe_subscription_id varchar(255) [unique, not null]  // required
+  stripe_customer_id varchar(255) [not null]  // Stripe customer reference
+  
+  next_payment_date date
+  started_at timestamp [not null, default: `now()`]  // When subscription started
+  cancelled_at timestamp  // When cancelled (if applicable)
+  
+  is_active boolean [default: true]
+  cancellation_reason text  // Why was it cancelled
+  
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    stripe_subscription_id [unique]
+    stripe_customer_id
+    user_id
+    payment_method_id
+    is_active
+    next_payment_date  // For processing reminders
+  }
+  
+  Note: '''
+  Tracks recurring donation subscriptions.
+  Each successful charge creates a new record in donations table with recurring_donation_id.
+  stripe_customer_id links to Stripe Customer object.
+  '''
+}
+
+Table donation_receipts {
+  id uuid [pk]
+  donation_id uuid [ref: - donations.id, unique]
+  receipt_number varchar(100) [unique, not null]
+  receipt_document_id uuid [ref: > documents.id, not null]
+  tax_year integer [not null]  // For tax reporting
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    donation_id [unique]
+    receipt_number [unique]
+    tax_year  // Query receipts by year
+  }
+  
+  Note: '''
+  Tax receipts for donations.
+  Generated after donation status = 'completed'.
+  '''
+}
+
+// Store Stripe customer data
+Table stripe_customers {
+  id uuid [pk]
+  user_id uuid [ref: - users.id, unique]
+  stripe_customer_id varchar(255) [unique, not null]
+  stripe_account_id varchar(255)  // For Stripe Connect (if needed)
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  
+  Indexes {
+    user_id [unique]
+    stripe_customer_id [unique]
+  }
+  
+  Note: '''
+  Links users to Stripe Customer objects.
+  Created when user makes first donation or saves payment method.
+  '''
+}
+
+
+
+
+// ==========================================
+// PARTNERS
+// ==========================================
+
+Table partners {
+  id uuid [pk]
+  name varchar(255) [not null]
+  description text
+  partner_logo_id uuid [ref: > image_library.id]
+  website varchar(500)
+  partner_type partner_type
+  is_active boolean [default: true]
+  display_on_website boolean [default: false]
+  display_order integer
+  contact_name uuid [ref: > persons.id]
+  partnership_start_date date
+  partnership_end_date date
+  notes text
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (is_active, display_on_website)
+    partner_logo_id
+  }
+}
+
+
+
+
+// ==========================================
+// WAIVERS - VERSION CONTROLLED SYSTEM
+// ==========================================
+
+Table waiver_settings {
+  id uuid [pk]
+  waiver_expiration_days integer [not null, default: 365]  // How long adult waivers are valid
+  send_expiration_reminder boolean [default: true]
+  reminder_days_before_expiration integer [default: 30]  // Send reminder 30 days before expiration
+  updated_by uuid [ref: > users.id]
+  updated_at timestamp [default: `now()`]
+  
+  Note: '''
+  Global waiver settings. Only one row should exist.
+  Controls expiration periods and when waivers are required.
+  '''
+}
+
+Table waiver_templates {
+  id uuid [pk]
+  waiver_type waiver_type [not null]  // adult or minor
+  title varchar(255) [not null]
+  content text [not null]  // HTML content of the waiver
+  version integer [not null, default: 1]  // Version number
+  is_active boolean [default: false]  // Only one active version per type
+  effective_date date [not null]  // When this version becomes active
+  document_id uuid [ref: > documents.id]  // Link to PDF document version
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    waiver_type
+    is_active
+    document_id
+    (waiver_type, version) [unique]  // Each type can't have duplicate versions
+    (waiver_type, is_active)  // Quick lookup for active version
+  }
+
+  Note: '''
+  Stores waiver template content with version tracking.
+  When content is updated, create new version and set old is_active = false.
+  Users sign specific versions, maintaining legal audit trail.
+  document_id links to the PDF document stored in blob storage.
+  '''
+}
+
+Table waiver_template_fields {
+  id uuid [pk]
+  template_id uuid [ref: > waiver_templates.id, not null]
+  field_name varchar(100) [not null]
+  field_label varchar(255)
+  field_type varchar(50) [not null]  // text, signature, date, checkbox, etc.
+  page_number integer [not null]  // Which page of the PDF this field is on
+  x_position decimal(8,2) [not null]  // X coordinate on the page
+  y_position decimal(8,2) [not null]  // Y coordinate on the page
+  width decimal(8,2)
+  height decimal(8,2)
+  required boolean [default: true]
+  autofill_key varchar(100)  // Key for auto-filling (e.g., 'user.first_name', 'user.email')
+  assigned_to varchar(50)  // Who fills this field: 'user', 'minor', 'parent'
+  created_by uuid [ref: > users.id]
+  updated_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    template_id
+  }
+
+  Note: '''
+  Defines fillable fields within waiver templates for PDF generation.
+  Each field has position coordinates, type, and assignment rules.
+  autofill_key enables automatic population from user/profile data.
+  '''
+}
+
+Table waiver_submissions {
+  id uuid [pk]
+  template_id uuid [ref: > waiver_templates.id, not null]  // Which template version was signed
+  user_id uuid [ref: > users.id, not null]  // Who signed (parent if for minor)
+  household_member_id uuid [ref: > household_members.id]  // If signing for a minor
+
+  // Signature details
+  signed_pdf_url varchar(500) [not null]  // Blob storage URL of signed PDF
+  signature_image_url varchar(500)  // URL to just the signature image
+  signature_data text  // Raw signature data (for reconstruction)
+
+  // Metadata
+  signed_at timestamp [not null, default: `now()`]
+  expires_at timestamp [not null]  // Calculated: signed_at + expiration_days
+  is_expired boolean [default: false]  // Automatically set when expires_at passes
+  ip_address inet
+  user_agent text
+
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    template_id
+    household_member_id
+    expires_at
+    is_expired
+    (template_id, user_id, household_member_id)  // Allow multiple submissions over time
+    (user_id, household_member_id, is_expired)  // Quick lookup for valid waivers
+  }
+
+  Note: '''
+  Tracks individual waiver signatures.
+  For adults: household_member_id is NULL
+  For minors: household_member_id points to the child, user_id is the parent who signed
+  expires_at is calculated at creation: signed_at + waiver_settings.expiration_days
+  Each person can have multiple submissions over time as waivers expire and are re-signed.
+  '''
+}
+
+
+
+
+// ==========================================
+// ORGANIZATION SETTINGS
+// ==========================================
+
+Table organization_settings {
+  id uuid [pk]
+  name varchar(255) [not null]
+  logo_id uuid [ref: > image_library.id]
+  primary_color varchar(7)
+  secondary_color varchar(7)
+  accent_color varchar(7)
+  font_family varchar(100)
+  heading_font_family varchar(100)
+  timezone varchar(50) [default: 'America/Chicago']
+  date_format varchar(50) [default: 'MM/DD/YYYY']
+  time_format varchar(50) [default: '12h']
+  currency varchar(3) [default: 'USD']
+  language varchar(20) [default: 'en']
+  address_id uuid [ref: > addresses.id]
+  phone varchar(20)
+  email varchar(255)
+  website varchar(500)
+  facebook_url varchar(500)
+  twitter_url varchar(500)
+  instagram_url varchar(500)
+  youtube_url varchar(500)
+  linkedin_url varchar(500)
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table communication_settings {
+  id uuid [pk]
+  email_provider varchar(50)
+  email_from_address varchar(255)
+  email_from_name varchar(255)
+  email_reply_to varchar(255)
+  smtp_host varchar(255)
+  smtp_port integer
+  smtp_username varchar(255)
+  smtp_password_encrypted text
+  sms_provider varchar(50)
+  sms_from_number varchar(20)
+  sms_api_key_encrypted text
+  push_notifications_enabled boolean [default: false]
+  email_notifications_enabled boolean [default: true]
+  sms_notifications_enabled boolean [default: false]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+Table integrations {
+  id uuid [pk]
+  type varchar(50) [not null]
+  name varchar(255) [not null]
+  enabled boolean [default: false]
+  status varchar(50) [default: 'disconnected']
+  config jsonb
+  last_sync timestamp
+  sync_frequency varchar(50)
+  error_message text
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    type
+    enabled
+  }
+}
+
+// ==========================================
+// DOCUMENTS & AUDIT
+// ==========================================
+
+Table documents {
+  id uuid [pk]
+  entity_type varchar(50) [not null]
+  entity_id uuid [not null]
+  document_type varchar(50) [not null]
+  file_name varchar(255) [not null]
+  file_size integer
+  mime_type varchar(100)
+  blob_url varchar(500) [not null]
+  container_name varchar(100) [not null]
+  uploaded_by uuid [ref: > users.id]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (entity_type, entity_id)
+  }
+}
+
+Table audit_logs {
+  id uuid [pk]
+  table_name varchar(100) [not null]
+  record_id uuid [not null]
+  action varchar(20) [not null]
+  user_id uuid [ref: > users.id]
+  old_values jsonb
+  new_values jsonb
+  ip_address inet
+  user_agent text
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (table_name, record_id)
+    user_id
+    created_at
+  }
+}
+
+// ==========================================
+// DJANGO FRAMEWORK TABLES
+// ==========================================
+
+Table auth_group {
+  id integer [pk]
+  name varchar(150) [unique, not null]
+
+  Indexes {
+    name [unique]
+  }
+}
+
+Table auth_permission {
+  id integer [pk]
+  name varchar(255) [not null]
+  content_type_id integer [ref: > django_content_type.id, not null]
+  codename varchar(100) [not null]
+
+  Indexes {
+    content_type_id
+    (content_type_id, codename) [unique]
+  }
+}
+
+Table auth_group_permissions {
+  id bigint [pk]
+  group_id integer [ref: > auth_group.id, not null]
+  permission_id integer [ref: > auth_permission.id, not null]
+
+  Indexes {
+    (group_id, permission_id) [unique]
+    group_id
+    permission_id
+  }
+}
+
+Table auth_user_groups {
+  id bigint [pk]
+  user_id uuid [ref: > users.id, not null]
+  group_id integer [ref: > auth_group.id, not null]
+
+  Indexes {
+    (user_id, group_id) [unique]
+    user_id
+    group_id
+  }
+}
+
+Table auth_user_user_permissions {
+  id bigint [pk]
+  user_id uuid [ref: > users.id, not null]
+  permission_id integer [ref: > auth_permission.id, not null]
+
+  Indexes {
+    (user_id, permission_id) [unique]
+    user_id
+    permission_id
+  }
+}
+
+Table django_content_type {
+  id integer [pk]
+  name varchar(100) [not null]
+  app_label varchar(100) [not null]
+  model varchar(100) [not null]
+
+  Indexes {
+    (app_label, model) [unique]
+  }
+}
+
+Table django_admin_log {
+  id integer [pk]
+  action_time timestamptz [not null]
+  object_id text
+  object_repr varchar(200) [not null]
+  action_flag smallint [not null]
+  change_message text [not null]
+  content_type_id integer [ref: > django_content_type.id]
+  user_id uuid [ref: > users.id, not null]
+
+  Indexes {
+    content_type_id
+    user_id
+  }
+}
+
+Table django_migrations {
+  id bigint [pk]
+  app varchar(255) [not null]
+  name varchar(255) [not null]
+  applied timestamptz [not null]
+}
+
+Table django_session {
+  session_key varchar(40) [pk]
+  session_data text [not null]
+  expire_date timestamptz [not null]
+
+  Indexes {
+    expire_date
+  }
+}
